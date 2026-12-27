@@ -1,6 +1,7 @@
 <?php
 // Saratoga WEEWX-plugin info for checking version information
 // Version 0.1.1 - 21 May 2021 - initial release
+// Version 0.1.2 - 23 Dec 2026 - write to temporary file then rename
 /*
 post_clientraw.php
 
@@ -20,9 +21,12 @@ PARTICULAR PURPOSE.  See the GNU General Public License for more details.
 You should have received a copy of the GNU General Public License along with
 this program.  If not, see http://www.gnu.org/licenses/.
 
-Version: 0.1.1                                          Date: 21 May 2021
+Version: 0.1.2                                          Date: 23 December 2026
 
 Revision History
+  23 December 2026      v0.1.2
+      - write to a temporary file then rename it, so that a web page never
+        reads a partly written clientraw.txt
   21 May 2021           v0.1.1   K. True mods
       - added return codes for results:
         200 - OK for proper operation
@@ -64,13 +68,16 @@ if($_SERVER['REQUEST_METHOD'] == 'POST') {
       // make sure it's a clientraw.txt record we've got
       if(isset($CRarray[0]) and isset($CRarray[177]) and
          $CRarray[0] == '12345' and preg_match('/^!!\S+!!/',$CRarray[177]) ) {
-       // save the decoded data to file
-       $flag = file_put_contents($cr_file, $CRrec);
-       if($flag !== false) {
+       // save the decoded data to a temporary file then rename it, so that a
+       // web page never reads a partly written clientraw.txt
+       $tmp_file = $cr_file . '.' . uniqid('', true) . '.tmp';
+       $flag = file_put_contents($tmp_file, $CRrec);
+       if($flag === strlen($CRrec) and rename($tmp_file, $cr_file)) {
          // we have our data so exit the loop
          header('HTTP/1.0 200 OK');
          exit('<h1>200 OK</h1>');
         } else {
+         if(file_exists($tmp_file)) { unlink($tmp_file); }
          header('HTTP/1.0 507 Insufficient Storage');
          exit('<h1>507 Insufficient Storage</h1>');
        }

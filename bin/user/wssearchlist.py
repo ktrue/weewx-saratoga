@@ -14,9 +14,12 @@ This program is distributed in the hope that it will be useful, but WITHOUT ANY
 WARRANTY; without even the implied warranty of MERCHANTABILITY or FITNESS FOR A
 PARTICULAR PURPOSE.  See the GNU General Public License for more details.
 
-Version: 0.1.10                                          Date: 1 July 2024
+Version: 0.1.12                                          Date: 26 December 2026
 
 Revision History
+    26 December 2026    v0.1.12
+        - $alltime no longer raises a TypeError if the database is empty
+        - $freememory now uses MemAvailable
     1 July 2024         v0.1.10
         - version number change only
     29 February 2024    v0.1.9
@@ -95,7 +98,7 @@ except ImportError:
     def logdbg(msg):
         logmsg(syslog.LOG_DEBUG, msg)
 
-WS_SLE_VERSION = '0.1.10'
+WS_SLE_VERSION = '0.1.12'
 
 
 # patch to maintain backwards compatibility with WeeWX v4
@@ -885,8 +888,12 @@ class TimeSpanTags(weewx.cheetahgenerator.SearchList):
 
                 # get a manager
                 db_manager = db_lookup(data_binding)
-                # get our first good timestamp
+                # get our first good timestamp, this will be None if there are no
+                # records yet, eg the WeeWX-Saratoga database straight after
+                # installation
                 start_ts = db_manager.firstGoodStamp()
+                if start_ts is None:
+                    start_ts = timespan.start
                 # obtain a TimeSpan object representing all times
                 alltime_tspan = TimeSpan(start_ts, timespan.stop)
                 # return a TimespanBinder object, using the timespan we just
@@ -1264,7 +1271,9 @@ class SundryTags(weewx.cheetahgenerator.SearchList):
             trend_60 = "N/A"
             trend_180 = "N/A"
 
-        # system free memory
+        # system free memory, use MemAvailable since MemFree excludes the cache
+        # memory that Linux will release when needed. MemAvailable does not
+        # exist on very old kernels.
         meminfo = {}
         try:
             with open('/proc/meminfo') as f:
@@ -1273,7 +1282,7 @@ class SundryTags(weewx.cheetahgenerator.SearchList):
         except IOError:
             freemem = None
         else:
-            freemem = meminfo.get('MemFree')
+            freemem = meminfo.get('MemAvailable', meminfo.get('MemFree'))
 
         # time of next update
         interval = curr_rec.get('interval')

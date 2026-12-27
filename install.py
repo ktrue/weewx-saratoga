@@ -13,9 +13,11 @@ ANY WARRANTY; without even the implied warranty of MERCHANTABILITY or FITNESS
 FOR A PARTICULAR PURPOSE.  See the GNU General Public License for more
 details.
 
-Version: 0.1.11                                          Date: 22 July 2026
+Version: 0.1.12                                          Date: 23 December 2026
 
 Revision History
+    23 December 2026    v0.1.12
+        - see changelog
     26 July 2026        v0.1.11
         - fixed two bugs in rtcr.py:
           Bug #1: Gust fields always matched current wind speed
@@ -61,7 +63,7 @@ import weewx
 from setup import ExtensionInstaller
 
 REQUIRED_WEEWX_VERSION = "4.5.0"
-WS_VERSION = "0.1.11"
+WS_VERSION = "0.1.12"
 
 # Multi-line config string, makes it easier to include comments. Needs to be
 # explicitly set as unicode or python2 StringIO complains.

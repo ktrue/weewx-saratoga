@@ -48,9 +48,6 @@ import datetime
 import math
 import time
 
-# python 2/3 compatibility shims
-from six.moves import zip
-
 # WeeWX imports
 import weewx
 from weewx.cheetahgenerator import SearchList
