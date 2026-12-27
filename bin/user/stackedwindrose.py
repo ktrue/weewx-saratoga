@@ -75,7 +75,12 @@ except ImportError:
     import ImageDraw
 
 # python 2/3 compatibility shims
-import six
+try:
+    # Python 2
+    string_types = basestring
+except NameError:
+    # Python 3
+    string_types = str
 
 # WeeWX imports
 import weeutil.weeutil
@@ -122,14 +127,18 @@ DEFAULT_PETAL_COLORS = ['lightblue', 'blue', 'midnightblue', 'forestgreen',
 class StackedWindRoseImageGenerator(weewx.reportengine.ReportGenerator):
     """Generate a polar wind rose plot image."""
 
-    def __init__(self, config_dict, skin_dict, gen_ts, first_run, stn_info, record=None):
-        # initialize my superclass
+    def __init__(self, config_dict, skin_dict, gen_ts, first_run, stn_info,
+                 record=None, *args, **kwargs):
+        # initialize my superclass, WeeWX 5.5 and later also pass a stop_event
+        # argument, earlier versions do not
         super(StackedWindRoseImageGenerator, self).__init__(config_dict,
                                                             skin_dict,
                                                             gen_ts,
                                                             first_run,
                                                             stn_info,
-                                                            record)
+                                                            record,
+                                                            *args,
+                                                            **kwargs)
         # do we log on success
         self.log_success = weeutil.weeutil.to_bool(search_up(self.skin_dict,
                                                              'log_success',
@@ -909,7 +918,7 @@ def parse_color(color, default=None):
     except ValueError:
         # getrgb() could not parse the string, perhaps it is because color is
         # in the format 0xBBGGRR
-        if isinstance(color, six.string_types) and color.startswith('0x'):
+        if isinstance(color, string_types) and color.startswith('0x'):
             # we have a string that starts with '0x', try to convert it to an
             # int
             try:

@@ -443,7 +443,12 @@ Inline python code to support skin selectable source for 'feelslike' temperature
 #raw $dirlabel = #end raw '$_dirlabel';   // wind direction (NNE etc)
 #raw $maxgustlastimediatehourtime =  #end raw '$span($hour_delta=1).windGust.maxtime.format($timeFormat)';  //   time that the max gust last prior 1 hour occurred
 #raw $avwindlastimediate10 = #end raw '$span($time_delta=600).windSpeed.avg.format(add_label=False, localize=$localize_num)';  // Average wind for the last immediate 10 minute period
+#try
 #set $avdir10 = int(round($span($time_delta=600).windvec.last.direction.raw, 0))
+#except TypeError
+## no wind data in the last ten minutes
+#set $avdir10 = $naString
+#end try
 #raw $avdir10minute =  #end raw '$avdir10';    // average ten minute wind direction (degrees)
 
 #raw $beaufortnum = #end raw '$current.windSpeed.beaufort'; //Beaufort wind force number
@@ -1237,7 +1242,7 @@ $lighteningcountlast30minutesnextstorm = '0';
 // Other Addons
 // ----------------------------------------------------------------------------
 #end raw
-#if $varExists('$current.txBatteryStatus') and ($station.hardware[0:7] == 'Vantage')
+#if $current.txBatteryStatus.exists
 #if $current.txBatteryStatus.raw is not None
 #set $txBatteryStatusText = 'Ok' if int($current.txBatteryStatus.raw) & 1 == False else 'Low'
 #raw $vpissstatus = #end raw '$txBatteryStatusText'; // VP ISS Status
@@ -1317,7 +1322,7 @@ $lighteningcountlast30minutesnextstorm = '0';
 #raw $sunshineyesterday = #end raw '$yesterday_sunshine_hours';
 #raw $avtempsincemidnight = #end raw '$day.outTemp.avg.format(add_label=False, localize=$localize_num)';
 #raw $yesterdayavtemp = #end raw '$yesterday.outTemp.avg.format(add_label=False, localize=$localize_num)';
-#raw $avgspeedsincereset = #end raw '$day.outTemp.avg.format(add_label=False, localize=$localize_num)';
+#raw $avgspeedsincereset = #end raw '$day.wind.avg.format(add_label=False, localize=$localize_num)';
 #raw $maxheatyestt = #end raw '$yesterday.heatindex.maxtime.format($timeFormat)';
 #raw $windrunyesterday = #end raw '$yesterday.windrun.sum.format(add_label=False, localize=$localize_num)';
 #raw $highhum = #end raw '$day.outHumidity.max.format(add_label=False, localize=$localize_num)';

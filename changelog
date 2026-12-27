@@ -1,3 +1,21 @@
+v0.1.12
+-   six is no longer required under Python 3, WeeWX v5 does not install it and
+    WeeWX would not start without it
+-   fix stacked wind rose TypeError under WeeWX v5.5 and later
+-   fix WEEWXtags.php not being generated when there is no wind data in the last
+    ten minutes
+-   fix $avgspeedsincereset, it was today's average temperature instead of wind
+    speed
+-   ISS battery status, reception and console battery tags are no longer limited
+    to the Vantage driver
+-   $freememory now uses MemAvailable instead of MemFree
+-   clientraw.txt rain rate fields 10 and 11 now have 3 decimal places
+-   clientraw.txt dewpoint, heatindex, humidex and apparent temperature are no
+    longer 0.0 for stations that send temperature and humidity in separate loop
+    packets
+-   fix WEEWXtags.php and clientrawextra.txt not being generated if a report runs
+    before the first record has been saved in the new WeeWX-Saratoga database
+-   post_clientraw.php writes to a temporary file then renames it
 v0.1.11
 -   fixes for rctr.py for wind/gust speeds courtsey of John Bonsey
     updates to install.py, readme.md to remove now missing links to gjc80 distributions

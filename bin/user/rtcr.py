@@ -17,9 +17,18 @@ PARTICULAR PURPOSE.  See the GNU General Public License for more details.
 You should have received a copy of the GNU General Public License along with
 this program.  If not, see https://www.gnu.org/licenses/.
 
-Version: 0.3.8                                          Date: 22 July 2026
+Version: 0.3.9                                          Date: 23 December 2026
 
 Revision History
+    23 December 2026    v0.3.9
+        - six is no longer required under Python 3
+        - dewpoint, heatindex, humidex, windchill and appTemp are now calculated
+          from the cached outTemp, outHumidity and windSpeed if the station does
+          not provide them. Stations that emit temperature and humidity in
+          separate loop packets had these fields set to 0.0 once the start up
+          values were older than max_cache_age.
+        - rain rate fields 10 and 11 now have 3 decimal places, with 1 decimal
+          place light rain (under about 0.12 inch/hour) was rounded to 0.0
     22 July 2026        v0.3.8
         - fixed two bugs:
           Bug #1: Gust fields always matched current wind speed
@@ -207,12 +216,20 @@ import time
 from operator import itemgetter
 from io import open
 
-# Python 2/3 compatibility shims
-import six
-from six import iteritems
-from six.moves import http_client
-from six.moves import queue
-from six.moves import urllib
+# Python 2/3 compatibility shims, six is only needed under Python 2 since WeeWX
+# v5 does not install it
+try:
+    # Python 3
+    import http.client as http_client
+    import queue
+    import urllib.error
+    import urllib.parse
+    import urllib.request
+except ImportError:
+    # Python 2
+    from six.moves import http_client
+    from six.moves import queue
+    from six.moves import urllib
 
 # WeeWX imports
 import weewx
@@ -278,7 +295,16 @@ except ImportError:
 
 
 # version number of this script
-RTCR_VERSION = '0.3.8'
+RTCR_VERSION = '0.3.9'
+
+
+def ensure_text(value):
+    """Return a string as a unicode string, a Python 2 str is decoded."""
+
+    if isinstance(value, bytes):
+        return value.decode('utf-8')
+    return value
+
 
 # the obs that we will buffer
 MANIFEST = ['outTemp', 'barometer', 'outHumidity', 'rain', 'rainRate',
@@ -647,8 +673,8 @@ class RealtimeClientrawThread(threading.Thread):
         7: 1,  # - daily rain
         8: 1,  # - monthly rain
         9: 1,  # - yearly rain
-        10: 1,  # - rain rate
-        11: 1,  # - max daily rainRate
+        10: 3,  # - rain rate (mm/minute, 1 decimal rounds light rain to 0.0)
+        11: 3,  # - max daily rainRate (mm/minute)
         12: 1,  # - inTemp
         13: 0,  # - inHumidity
         14: 1,  # - soil temperature
@@ -1130,6 +1156,12 @@ class RealtimeClientrawThread(threading.Thread):
 
         # update the packet cache with this packet
         self.packet_cache.update(conv_packet, conv_packet['dateTime'])
+        # add any derived obs that the station and WeeWX could not provide
+        derived = self.packet_cache.get_derived(conv_packet, self.max_cache_age)
+        if derived:
+            conv_packet = dict(conv_packet)
+            conv_packet.update(derived)
+            self.packet_cache.update(conv_packet, conv_packet['dateTime'])
 
         # is this the first packet of the day, if so we need to reset our
         # buffer day stats
@@ -1192,7 +1224,7 @@ class RealtimeClientrawThread(threading.Thread):
         """
 
         if package is not None:
-            for key, value in iteritems(package):
+            for key, value in package.items():
                 setattr(self, key, value)
 
     def new_archive_record(self, record):
@@ -2085,7 +2117,7 @@ class RealtimeClientrawThread(threading.Thread):
                                       self.field_formats[field_num]))
         # join the fields with a space between fields and force the result to
         # be a unicode string
-        return six.ensure_text(' '.join(fields))
+        return ensure_text(' '.join(fields))
 
     @staticmethod
     def format(data, places=None):
@@ -2110,8 +2142,8 @@ class RealtimeClientrawThread(threading.Thread):
         try:
             result = str(data)
         except UnicodeEncodeError:
-            # our data is a unicode string so coalesce to a six.text_type
-            result = six.ensure_text(data)
+            # our data is a unicode string so make sure it stays one
+            result = ensure_text(data)
         # if our data is None then w don't want to return 'None'
         # (str(None) == 'None') so return '0.0' instead
         if data is None:
@@ -2620,6 +2652,12 @@ class CachedPacket(object):
            "barometer", "radiation", "rain", "rainRate", "windSpeed",
            "appTemp", "dewpoint", "heatindex", "humidex", "inTemp",
            "outTemp", "windchill", "UV"]
+    # The obs we can derive ourselves and the obs needed to do so.
+    DERIVED = {"dewpoint": ("outTemp", "outHumidity"),
+               "heatindex": ("outTemp", "outHumidity"),
+               "humidex": ("outTemp", "outHumidity"),
+               "windchill": ("outTemp", "windSpeed"),
+               "appTemp": ("outTemp", "outHumidity", "windSpeed")}
 
     def __init__(self, rec):
         """Initialise our cache object.
@@ -2652,6 +2690,8 @@ class CachedPacket(object):
                 self.cache[_obs] = {'value': None, 'ts': _ts}
         # set the cache unit system if known
         self.unit_system = rec['usUnits'] if 'usUnits' in rec else None
+        # derived obs that have been seen in a loop packet, we leave those alone
+        self.provided = set()
 
     def update(self, packet, ts):
         """Update the cache from a loop packet.
@@ -2669,6 +2709,46 @@ class CachedPacket(object):
         for obs in [x for x in packet if x not in ['dateTime', 'usUnits']]:
             if packet[obs] is not None:
                 self.cache[obs] = {'value': packet[obs], 'ts': ts}
+
+    def get_derived(self, packet, max_age):
+        """Calculate derived obs that are missing from a loop packet.
+
+        WeeWX can only derive obs such as dewpoint if outTemp and outHumidity
+        are in the same loop packet. Some stations never do this, so calculate
+        the derived obs from the cached values instead. Obs that do arrive in
+        loop packets are never calculated here.
+
+        Returns a dict of derived obs in the unit system of the packet. The
+        dict is empty if there is nothing to add.
+        """
+
+        self.provided.update([o for o in self.DERIVED if packet.get(o) is not None])
+        # we only need to calculate if one of the source obs has just arrived
+        wanted = [o for o in self.DERIVED if o not in self.provided
+                  and any(packet.get(s) is not None for s in self.DERIVED[o])]
+        if not wanted:
+            return {}
+        source = {'usUnits': self.unit_system}
+        for obs in ('outTemp', 'outHumidity', 'windSpeed'):
+            source[obs] = self.get_value(obs, packet['dateTime'], max_age)
+        source = weewx.units.to_std_system(source, weewx.METRICWX)
+        temp, hum, wind = source['outTemp'], source['outHumidity'], source['windSpeed']
+        result = {'usUnits': weewx.METRICWX}
+        for obs in wanted:
+            if any(source[s] is None for s in self.DERIVED[obs]):
+                continue
+            if obs == 'dewpoint':
+                result[obs] = weewx.wxformulas.dewpointC(temp, hum)
+            elif obs == 'heatindex':
+                result[obs] = weewx.wxformulas.heatindexC(temp, hum)
+            elif obs == 'humidex':
+                result[obs] = weewx.wxformulas.humidexC(temp, hum)
+            elif obs == 'windchill':
+                result[obs] = weewx.wxformulas.windchillMetricWX(temp, wind)
+            elif obs == 'appTemp':
+                result[obs] = weewx.wxformulas.apptempC(temp, hum, wind)
+        result = weewx.units.to_std_system(result, packet['usUnits'])
+        return dict((o, v) for o, v in result.items() if o != 'usUnits' and v is not None)
 
     def get_value(self, obs, ts, max_age):
         """Get an obs value from the cache.
